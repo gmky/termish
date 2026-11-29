@@ -1,0 +1,21 @@
+# Rust
+/target
+Cargo.lock
+
+# Node / Frontend
+node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+
+# OS / Editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Local test vaults / env
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local

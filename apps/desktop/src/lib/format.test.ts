@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatBytes,
+  formatPercent,
   formatTunnelSpec,
   joinPosixPath,
   parentPath,
@@ -11,6 +12,15 @@ describe("SFTP and tunnel format helpers", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(2048)).toBe("2.0 KB");
     expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
+  });
+
+  it("formats transfer percentages with clamping", () => {
+    expect(formatPercent(0)).toBe("0%");
+    expect(formatPercent(42.6)).toBe("43%");
+    expect(formatPercent(100)).toBe("100%");
+    expect(formatPercent(120)).toBe("100%");
+    expect(formatPercent(-5)).toBe("0%");
+    expect(formatPercent(Number.NaN)).toBe("0%");
   });
 
   it("computes parent and joined POSIX paths safely", () => {

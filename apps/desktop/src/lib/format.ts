@@ -14,6 +14,14 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(1)} ${units[unitIdx]}`;
 }
 
+export function formatPercent(percent: number): string {
+  if (!Number.isFinite(percent)) {
+    return "0%";
+  }
+  const clamped = Math.min(100, Math.max(0, percent));
+  return `${Math.round(clamped)}%`;
+}
+
 export function parentPath(path: string): string {
   const normalized = path.replace(/\/+$/, "");
   if (!normalized || normalized === "/") {

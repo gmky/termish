@@ -1,5 +1,15 @@
 import { useState, type FormEvent } from "react";
 import type { ConnectSshInput, SshAuthInput } from "../lib/ipc";
+import { isDesktopRuntime, pickKeyFile } from "../lib/ipc";
+
+/** Props applied to every technical text input (hostname, username, paths)
+ *  to prevent macOS WebView autocapitalize / autocorrect. */
+const noAuto = {
+  autoCapitalize: "none",
+  autoCorrect: "off",
+  autoComplete: "off",
+  spellCheck: false,
+} as const;
 
 export interface QuickConnectPrefill {
   hostname?: string;
@@ -45,6 +55,7 @@ export function QuickConnectModal({
   onCancel,
   onConnect,
 }: QuickConnectModalProps) {
+  const desktop = isDesktopRuntime();
   const [hostname, setHostname] = useState(prefill?.hostname ?? "");
   const [port, setPort] = useState(String(prefill?.port ?? 22));
   const [username, setUsername] = useState(prefill?.username ?? "root");
@@ -114,6 +125,7 @@ export function QuickConnectModal({
             Hostname
             <input
               required
+              {...noAuto}
               value={hostname}
               onChange={(e) => setHostname(e.target.value)}
               placeholder="10.0.12.40 or server.example.com"
@@ -136,6 +148,7 @@ export function QuickConnectModal({
             Username
             <input
               required
+              {...noAuto}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
@@ -169,11 +182,28 @@ export function QuickConnectModal({
           <div className="form-row">
             <label>
               Key File Path
-              <input
-                required
-                value={keyPath}
-                onChange={(e) => setKeyPath(e.target.value)}
-              />
+              <div className="file-pick-row">
+                <input
+                  required
+                  {...noAuto}
+                  value={keyPath}
+                  onChange={(e) => setKeyPath(e.target.value)}
+                  placeholder="~/.ssh/id_ed25519"
+                />
+                {desktop && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-xs file-pick-btn"
+                    title="Browse for key file"
+                    onClick={async () => {
+                      const picked = await pickKeyFile();
+                      if (picked) setKeyPath(picked);
+                    }}
+                  >
+                    📂
+                  </button>
+                )}
+              </div>
             </label>
             <label>
               Passphrase (optional)
@@ -190,6 +220,7 @@ export function QuickConnectModal({
           <label>
             Agent Socket Override (optional, e.g. Bitwarden SSH Agent)
             <input
+              {...noAuto}
               value={agentSocket}
               onChange={(e) => setAgentSocket(e.target.value)}
               placeholder="Leave blank for default $SSH_AUTH_SOCK"
@@ -213,6 +244,7 @@ export function QuickConnectModal({
                 Bastion Host
                 <input
                   required
+                  {...noAuto}
                   value={bastionHost}
                   onChange={(e) => setBastionHost(e.target.value)}
                   placeholder="bastion.example.com"
@@ -234,6 +266,7 @@ export function QuickConnectModal({
                 Bastion User
                 <input
                   required
+                  {...noAuto}
                   value={bastionUser}
                   onChange={(e) => setBastionUser(e.target.value)}
                 />
@@ -267,11 +300,28 @@ export function QuickConnectModal({
               <div className="form-row">
                 <label>
                   Bastion Key Path
-                  <input
-                    required
-                    value={bastionKeyPath}
-                    onChange={(e) => setBastionKeyPath(e.target.value)}
-                  />
+                  <div className="file-pick-row">
+                    <input
+                      required
+                      {...noAuto}
+                      value={bastionKeyPath}
+                      onChange={(e) => setBastionKeyPath(e.target.value)}
+                      placeholder="~/.ssh/id_ed25519"
+                    />
+                    {desktop && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-xs file-pick-btn"
+                        title="Browse for key file"
+                        onClick={async () => {
+                          const picked = await pickKeyFile();
+                          if (picked) setBastionKeyPath(picked);
+                        }}
+                      >
+                        📂
+                      </button>
+                    )}
+                  </div>
                 </label>
                 <label>
                   Passphrase
@@ -287,6 +337,7 @@ export function QuickConnectModal({
               <label>
                 Bastion Agent Socket (optional)
                 <input
+                  {...noAuto}
                   value={bastionAgentSocket}
                   onChange={(e) => setBastionAgentSocket(e.target.value)}
                 />

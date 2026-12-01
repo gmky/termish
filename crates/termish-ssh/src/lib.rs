@@ -14,7 +14,7 @@ pub use client::{
 pub use error::{Result, SshError};
 pub use known_hosts::{HostKeyInfo, KnownHostsStatus, KnownHostsStore};
 pub use proxy_command::{ProxyCommandStream, expand_proxy_command};
-pub use sftp::{SftpClient, SftpEntry};
+pub use sftp::{SftpClient, SftpEntry, SftpTransferProgress};
 pub use tunnel::{ActiveTunnelInfo, RunningTunnel, Socks5Target, parse_socks5_address};
 
 #[cfg(test)]

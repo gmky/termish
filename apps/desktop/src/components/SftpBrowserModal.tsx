@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { formatBytes, joinPosixPath, parentPath } from "../lib/format";
+import {
+  formatBytes,
+  formatPercent,
+  joinPosixPath,
+  parentPath,
+} from "../lib/format";
 import {
   listLocalDir,
   sftpDownload,
@@ -16,6 +21,15 @@ interface SftpBrowserModalProps {
   onClose: () => void;
 }
 
+interface ActiveTransfer {
+  direction: "upload" | "download";
+  fileName: string;
+  transferredBytes: number;
+  totalBytes: number;
+  percent: number;
+  state: "active" | "done" | "error";
+}
+
 export function SftpBrowserModal({
   sessionId,
   sessionTitle,
@@ -27,6 +41,9 @@ export function SftpBrowserModal({
   const [remoteEntries, setRemoteEntries] = useState<SftpEntry[]>([]);
   const [status, setStatus] = useState<string>("Ready (reusing active SSH session)");
   const [newDirName, setNewDirName] = useState("");
+  const [transfer, setTransfer] = useState<ActiveTransfer | null>(null);
+
+  const isTransferring = transfer?.state === "active";
 
   const loadLocal = useCallback(async (path?: string) => {
     try {
@@ -57,31 +74,93 @@ export function SftpBrowserModal({
   }, [loadLocal, loadRemote]);
 
   const handleUpload = async (entry: SftpEntry) => {
-    if (entry.is_dir) {
+    if (entry.is_dir || isTransferring) {
       return;
     }
     const targetRemote = joinPosixPath(remotePath, entry.name);
     setStatus(`Uploading ${entry.name} → ${targetRemote}...`);
+    setTransfer({
+      direction: "upload",
+      fileName: entry.name,
+      transferredBytes: 0,
+      totalBytes: entry.size,
+      percent: 0,
+      state: "active",
+    });
     try {
-      const bytes = await sftpUpload(sessionId, entry.path, targetRemote);
+      const bytes = await sftpUpload(
+        sessionId,
+        entry.path,
+        targetRemote,
+        (progress) => {
+          setTransfer({
+            direction: "upload",
+            fileName: entry.name,
+            transferredBytes: progress.transferred_bytes,
+            totalBytes: progress.total_bytes,
+            percent: progress.percent,
+            state: "active",
+          });
+        }
+      );
+      setTransfer({
+        direction: "upload",
+        fileName: entry.name,
+        transferredBytes: bytes,
+        totalBytes: bytes,
+        percent: 100,
+        state: "done",
+      });
       setStatus(`Uploaded ${entry.name} (${formatBytes(bytes)})`);
       await loadRemote(remotePath);
     } catch (err) {
+      setTransfer((prev) => (prev ? { ...prev, state: "error" } : null));
       setStatus(`Upload failed: ${String(err)}`);
     }
   };
 
   const handleDownload = async (entry: SftpEntry) => {
-    if (entry.is_dir) {
+    if (entry.is_dir || isTransferring) {
       return;
     }
     const targetLocal = joinPosixPath(localPath, entry.name);
     setStatus(`Downloading ${entry.name} → ${targetLocal}...`);
+    setTransfer({
+      direction: "download",
+      fileName: entry.name,
+      transferredBytes: 0,
+      totalBytes: entry.size,
+      percent: 0,
+      state: "active",
+    });
     try {
-      const bytes = await sftpDownload(sessionId, entry.path, targetLocal);
+      const bytes = await sftpDownload(
+        sessionId,
+        entry.path,
+        targetLocal,
+        (progress) => {
+          setTransfer({
+            direction: "download",
+            fileName: entry.name,
+            transferredBytes: progress.transferred_bytes,
+            totalBytes: progress.total_bytes,
+            percent: progress.percent,
+            state: "active",
+          });
+        }
+      );
+      setTransfer({
+        direction: "download",
+        fileName: entry.name,
+        transferredBytes: bytes,
+        totalBytes: bytes,
+        percent: 100,
+        state: "done",
+      });
       setStatus(`Downloaded ${entry.name} (${formatBytes(bytes)})`);
       await loadLocal(localPath);
     } catch (err) {
+      setTransfer((prev) => (prev ? { ...prev, state: "error" } : null));
       setStatus(`Download failed: ${String(err)}`);
     }
   };
@@ -110,6 +189,47 @@ export function SftpBrowserModal({
         </div>
 
         <div className="status-banner">{status}</div>
+
+        {transfer && (
+          <div className={`sftp-progress-card ${transfer.state}`}>
+            <div className="sftp-progress-header">
+              <span className="sftp-progress-label">
+                {transfer.state === "done"
+                  ? "✓"
+                  : transfer.state === "error"
+                    ? "✕"
+                    : transfer.direction === "upload"
+                      ? "↑"
+                      : "↓"}{" "}
+                {transfer.direction === "upload" ? "Upload" : "Download"}:{" "}
+                {transfer.fileName}
+              </span>
+              <span className="sftp-progress-meta">
+                <span>
+                  {formatBytes(transfer.transferredBytes)}
+                  {transfer.totalBytes > 0
+                    ? ` / ${formatBytes(transfer.totalBytes)}`
+                    : ""}
+                </span>
+                <span className="sftp-progress-pct">
+                  {formatPercent(transfer.percent)}
+                </span>
+              </span>
+            </div>
+            <div
+              className="sftp-progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(transfer.percent)}
+            >
+              <div
+                className="sftp-progress-fill"
+                style={{ width: `${Math.min(100, Math.max(0, transfer.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         <div className="sftp-grid">
           <div className="sftp-pane">
@@ -144,6 +264,7 @@ export function SftpBrowserModal({
                     <button
                       type="button"
                       className="btn-primary btn-xs"
+                      disabled={isTransferring}
                       onClick={() => void handleUpload(entry)}
                     >
                       Upload →
@@ -210,6 +331,7 @@ export function SftpBrowserModal({
                       <button
                         type="button"
                         className="btn-primary btn-xs"
+                        disabled={isTransferring}
                         onClick={() => void handleDownload(entry)}
                       >
                         ← Download
@@ -217,6 +339,7 @@ export function SftpBrowserModal({
                       <button
                         type="button"
                         className="btn-danger btn-xs"
+                        disabled={isTransferring}
                         onClick={() =>
                           void sftpRemove(sessionId, entry.path).then(() =>
                             loadRemote(remotePath)

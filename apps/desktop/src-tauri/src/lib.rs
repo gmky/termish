@@ -11,7 +11,7 @@ use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use termish_core::{Host, HostGroup, Snippet, Tunnel, TunnelKind, parse_ssh_config_file};
 use termish_pty::{LocalShellConfig, PtySize};
-use termish_ssh::{ActiveTunnelInfo, HostKeyDecision, SftpEntry};
+use termish_ssh::{ActiveTunnelInfo, HostKeyDecision, SftpEntry, SftpTransferProgress};
 use termish_sync::{FolderSyncAdapter, SyncEnvelope, run_two_way_sync};
 use termish_vault::{
     AuthStatus, CredentialSummary, HealthReport, ListFilter, LocalVault, LocalVaultStatus,
@@ -453,10 +453,17 @@ async fn sftp_upload(
     session_id: Uuid,
     local_path: String,
     remote_path: String,
+    on_progress: Channel<SftpTransferProgress>,
 ) -> Result<u64, String> {
     let client = state.sessions.get_or_open_sftp(session_id).await?;
     client
-        .upload_file(PathBuf::from(local_path).as_path(), &remote_path)
+        .upload_file_with_progress(
+            PathBuf::from(local_path).as_path(),
+            &remote_path,
+            |progress| {
+                let _ = on_progress.send(progress);
+            },
+        )
         .await
         .map_err(|e| e.to_string())
 }
@@ -467,10 +474,17 @@ async fn sftp_download(
     session_id: Uuid,
     remote_path: String,
     local_path: String,
+    on_progress: Channel<SftpTransferProgress>,
 ) -> Result<u64, String> {
     let client = state.sessions.get_or_open_sftp(session_id).await?;
     client
-        .download_file(&remote_path, PathBuf::from(local_path).as_path())
+        .download_file_with_progress(
+            &remote_path,
+            PathBuf::from(local_path).as_path(),
+            |progress| {
+                let _ = on_progress.send(progress);
+            },
+        )
         .await
         .map_err(|e| e.to_string())
 }
@@ -621,6 +635,58 @@ async fn sync_folder_now(
     perform_folder_sync(&state.local_vault, folder_path).await
 }
 
+/// Open a native OS file-picker filtered to common SSH private key files.
+/// Returns the selected path as a string, or `null` if the user cancelled.
+#[tauri::command]
+async fn pick_key_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::{DialogExt, FilePath};
+    use tokio::sync::oneshot;
+
+    // Start the picker in ~/.ssh if it exists, otherwise home dir.
+    let start_dir: Option<std::path::PathBuf> = {
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let ssh = home.join(".ssh");
+        if ssh.is_dir() {
+            Some(ssh)
+        } else if !home.as_os_str().is_empty() {
+            Some(home)
+        } else {
+            None
+        }
+    };
+
+    let (tx, rx) = oneshot::channel::<Option<FilePath>>();
+
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Select SSH Private Key")
+        .add_filter(
+            "SSH keys",
+            &["pem", "key", "ppk", "id_rsa", "id_ed25519", "id_ecdsa"],
+        )
+        .add_filter("All files", &["*"]);
+
+    if let Some(dir) = start_dir {
+        dialog = dialog.set_directory(dir);
+    }
+
+    // Use the async callback API so we never block the main thread.
+    dialog.pick_file(move |path| {
+        let _ = tx.send(path);
+    });
+
+    let path = rx.await.map_err(|e| e.to_string())?;
+
+    Ok(path.map(|fp| match fp {
+        FilePath::Path(p) => p.to_string_lossy().into_owned(),
+        FilePath::Url(u) => u.to_string(),
+    }))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = AppState::open_at(default_vault_db_path())
@@ -628,6 +694,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(state)
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             app_info,
             vault_status,
@@ -677,6 +744,7 @@ pub fn run() {
             snippet_upsert,
             snippet_delete,
             sync_folder_now,
+            pick_key_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Termish desktop application");

@@ -8,6 +8,14 @@ import type {
   ProviderSummary,
   SavedHost,
 } from "../lib/ipc";
+import { isDesktopRuntime, pickKeyFile } from "../lib/ipc";
+
+const noAuto = {
+  autoCapitalize: "none",
+  autoCorrect: "off",
+  autoComplete: "off",
+  spellCheck: false,
+} as const;
 
 interface HostEditorModalProps {
   initial?: SavedHost | null;
@@ -39,6 +47,7 @@ export function HostEditorModal({
   onSave,
   onCancel,
 }: HostEditorModalProps) {
+  const desktop = isDesktopRuntime();
   const [name, setName] = useState(initial?.name ?? "");
   const [hostname, setHostname] = useState(initial?.hostname ?? "");
   const [port, setPort] = useState(String(initial?.port ?? 22));
@@ -250,6 +259,7 @@ export function HostEditorModal({
             Hostname / IP
             <input
               required
+              {...noAuto}
               value={hostname}
               onChange={(e) => setHostname(e.target.value)}
               placeholder="10.0.12.40"
@@ -271,6 +281,7 @@ export function HostEditorModal({
           <label>
             Username
             <input
+              {...noAuto}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="ubuntu"
@@ -279,6 +290,7 @@ export function HostEditorModal({
           <label>
             Tags (comma-separated)
             <input
+              {...noAuto}
               value={tagsRaw}
               onChange={(e) => setTagsRaw(e.target.value)}
               placeholder="prod, postgres"
@@ -341,11 +353,13 @@ export function HostEditorModal({
               </select>
               <div className="form-row">
                 <input
+                  {...noAuto}
                   value={extMount}
                   onChange={(e) => setExtMount(e.target.value)}
                   placeholder="KV Mount (optional, e.g. kv)"
                 />
                 <input
+                  {...noAuto}
                   value={extPath}
                   onChange={(e) => setExtPath(e.target.value)}
                   placeholder="Secret path or Bitwarden item ID"
@@ -355,15 +369,32 @@ export function HostEditorModal({
           )}
 
           {credMode === "key_file" && (
-            <input
-              value={keyFilePath}
-              onChange={(e) => setKeyFilePath(e.target.value)}
-              placeholder="~/.ssh/id_ed25519"
-            />
+            <div className="file-pick-row">
+              <input
+                {...noAuto}
+                value={keyFilePath}
+                onChange={(e) => setKeyFilePath(e.target.value)}
+                placeholder="~/.ssh/id_ed25519"
+              />
+              {desktop && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-xs file-pick-btn"
+                  title="Browse for key file"
+                  onClick={async () => {
+                    const picked = await pickKeyFile();
+                    if (picked) setKeyFilePath(picked);
+                  }}
+                >
+                  📂
+                </button>
+              )}
+            </div>
           )}
 
           {credMode === "ssh_agent" && (
             <input
+              {...noAuto}
               value={agentSocket}
               onChange={(e) => setAgentSocket(e.target.value)}
               placeholder="Optional custom agent socket (e.g. ~/.bitwarden-ssh-agent.sock)"
@@ -451,6 +482,7 @@ export function HostEditorModal({
           </div>
           {jumpMode === "proxy_command" && (
             <input
+              {...noAuto}
               value={proxyCommand}
               onChange={(e) => setProxyCommand(e.target.value)}
               placeholder="e.g. aws ssm start-session --target %h --document-name AWS-StartSSHSession"

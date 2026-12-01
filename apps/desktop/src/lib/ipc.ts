@@ -139,6 +139,14 @@ export function isDesktopRuntime(): boolean {
   }
 }
 
+/** Open the native OS file picker to select an SSH private key.
+ *  Returns the absolute path chosen, or null if the user cancelled.
+ *  Only works in the Tauri desktop runtime; returns null in the browser. */
+export async function pickKeyFile(): Promise<string | null> {
+  if (!isDesktopRuntime()) return null;
+  return invoke<string | null>("pick_key_file");
+}
+
 function normalizeBinaryChunk(payload: ArrayBuffer | Uint8Array | number[]): Uint8Array {
   if (payload instanceof Uint8Array) {
     return payload;
@@ -403,6 +411,12 @@ export interface SftpEntry {
   modified_unix?: number | null;
 }
 
+export interface SftpTransferProgress {
+  transferred_bytes: number;
+  total_bytes: number;
+  percent: number;
+}
+
 export interface LocalDirResponse {
   current_path: string;
   entries: SftpEntry[];
@@ -483,17 +497,37 @@ export async function sftpList(sessionId: string, path: string): Promise<SftpEnt
 export async function sftpUpload(
   sessionId: string,
   localPath: string,
-  remotePath: string
+  remotePath: string,
+  onProgress?: (progress: SftpTransferProgress) => void
 ): Promise<number> {
-  return invoke<number>("sftp_upload", { sessionId, localPath, remotePath });
+  const channel = new Channel<SftpTransferProgress>();
+  channel.onmessage = (progress) => {
+    onProgress?.(progress);
+  };
+  return invoke<number>("sftp_upload", {
+    sessionId,
+    localPath,
+    remotePath,
+    onProgress: channel,
+  });
 }
 
 export async function sftpDownload(
   sessionId: string,
   remotePath: string,
-  localPath: string
+  localPath: string,
+  onProgress?: (progress: SftpTransferProgress) => void
 ): Promise<number> {
-  return invoke<number>("sftp_download", { sessionId, remotePath, localPath });
+  const channel = new Channel<SftpTransferProgress>();
+  channel.onmessage = (progress) => {
+    onProgress?.(progress);
+  };
+  return invoke<number>("sftp_download", {
+    sessionId,
+    remotePath,
+    localPath,
+    onProgress: channel,
+  });
 }
 
 export async function sftpMkdir(sessionId: string, remotePath: string): Promise<void> {

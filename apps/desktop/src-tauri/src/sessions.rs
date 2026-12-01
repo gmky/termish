@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
+use tauri::async_runtime;
 use termish_core::TunnelKind;
 use termish_pty::{LocalShellConfig, PtyEvent, PtySession, PtySize};
 use termish_ssh::{
@@ -196,7 +197,7 @@ impl SessionManager {
         });
 
         let sessions = self.sessions.clone();
-        tokio::spawn(async move {
+        async_runtime::spawn(async move {
             while let Some(event) = rx.recv().await {
                 match event {
                     PtyEvent::Output(bytes) => on_output(bytes),
@@ -269,7 +270,7 @@ impl SessionManager {
             state: SessionState::ResolvingCredentials,
         });
 
-        tokio::spawn(async move {
+        async_runtime::spawn(async move {
             match ssh.connect_interactive(request, host_key_cb).await {
                 Ok((session, mut rx)) => {
                     sessions
